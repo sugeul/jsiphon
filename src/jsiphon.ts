@@ -86,6 +86,7 @@ export class Jsiphon<T> implements AsyncIterable<ParseResult<T>> {
         const isStreaming =
             this.ctx.state === 'IN_STRING' ||
             this.ctx.state === 'IN_STRING_ESCAPE' ||
+            this.ctx.state === 'IN_STRING_UNICODE' ||
             this.ctx.state === 'IN_NUMBER' ||
             this.ctx.state === 'IN_KEYWORD';
 
@@ -104,7 +105,9 @@ export class Jsiphon<T> implements AsyncIterable<ParseResult<T>> {
         switch (this.ctx.state) {
             case 'IN_STRING':
             case 'IN_STRING_ESCAPE':
-                return this.ctx.buffer;
+            case 'IN_STRING_UNICODE':
+                // Half of a surrogate pair is not a character yet: hold it back until the other half is in
+                return this.ctx.buffer.replace(/[\ud800-\udbff]$/, '');
             case 'IN_NUMBER':
                 return parseFloat(this.ctx.buffer) || 0;
             case 'IN_KEYWORD': {

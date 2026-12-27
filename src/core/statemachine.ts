@@ -69,7 +69,7 @@
  *   ┌──────────┐  \   ┌──────────────────┐  any   ┌──────────┐
  *   │IN_STRING │────▶ │IN_STRING_ESCAPE │───────▶│IN_STRING │
  *   └──────────┘      └──────────────────┘        └──────────┘
- *        │
+ *        │            (u: IN_STRING_UNICODE until four hex digits are in)
  *        │ any (not " or \)
  *        ▼
  *   append to buffer
@@ -93,6 +93,7 @@ export type State =
     | 'EXPECT_COMMA_OR_CLOSE_ARRAY'
     | 'IN_STRING'
     | 'IN_STRING_ESCAPE'
+    | 'IN_STRING_UNICODE'  // After \u: collecting four hex digits
     | 'IN_NUMBER'
     | 'IN_KEYWORD'
     | 'DONE';         // Root closed: ignore junk tail
@@ -110,6 +111,8 @@ export interface Context {
     state: State;
     stack: Frame[];
     buffer: string;
+    // Hex digits of a \uXXXX escape read so far
+    unicode: string;
     isParsingKey: boolean;
     // Pending character to reprocess (for number/keyword termination)
     pending: string | null;
@@ -123,6 +126,7 @@ export function createContext(): Context {
         state: 'FIND_ROOT',
         stack: [],
         buffer: '',
+        unicode: '',
         isParsingKey: false,
         pending: null,
     };
@@ -173,6 +177,8 @@ export function mutate({ctx, token}: {ctx: Context, token: Token}): MutateResult
             return handleInString(ctx, char);
         case 'IN_STRING_ESCAPE':
             return handleInStringEscape(ctx, char);
+        case 'IN_STRING_UNICODE':
+            return handleInStringUnicode(ctx, char);
         case 'IN_NUMBER':
             return handleInNumber(ctx, char);
         case 'IN_KEYWORD':
@@ -379,6 +385,13 @@ function handleInString(ctx: Context, char: string): MutateResult {
 }
 
 function handleInStringEscape(ctx: Context, char: string): MutateResult {
+    if (char === 'u') {
+        return {
+            ctx: { ...ctx, state: 'IN_STRING_UNICODE', unicode: '' },
+            action: null,
+        };
+    }
+
     const escapeMap: Record<string, string> = {
         'n': '\n', 'r': '\r', 't': '\t', 'b': '\b', 'f': '\f',
         '\\': '\\', '"': '"', '/': '/',
@@ -387,6 +400,27 @@ function handleInStringEscape(ctx: Context, char: string): MutateResult {
 
     return {
         ctx: { ...ctx, state: 'IN_STRING', buffer: ctx.buffer + escaped },
+        action: null,
+    };
+}
+
+function handleInStringUnicode(ctx: Context, char: string): MutateResult {
+    if (!/^[0-9a-fA-F]$/.test(char)) {
+        // Broken escape: mark it and go on with this character
+        return {
+            ctx: { ...ctx, state: 'IN_STRING', buffer: ctx.buffer + '\ufffd', unicode: '', pending: char },
+            action: null,
+        };
+    }
+
+    const unicode = ctx.unicode + char;
+    if (unicode.length < 4) {
+        return { ctx: { ...ctx, unicode }, action: null };
+    }
+
+    // One UTF-16 unit, as in JSON: a character outside the BMP is written as two escapes, which join here
+    return {
+        ctx: { ...ctx, state: 'IN_STRING', buffer: ctx.buffer + String.fromCharCode(parseInt(unicode, 16)), unicode: '' },
         action: null,
     };
 }
