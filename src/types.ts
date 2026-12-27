@@ -18,13 +18,13 @@ export type AmbiguityNode = { [AMBIGUOUS]: boolean };
  * Ambiguity tree that mirrors the structure of T.
  * Each node has [AMBIGUOUS]: boolean, and nested properties match T's shape.
  */
-export type AmbiguityTree<T> = AmbiguityNode & (
+export type AmbiguityTree<T> = AmbiguityNode & Partial<(
     T extends (infer U)[]
         ? { [index: number]: AmbiguityTree<U> }
         : T extends object
             ? { [K in keyof T]?: AmbiguityTree<T[K]> }
             : {}
-);
+)>;
 
 /**
  * Check if a node in the ambiguity tree is still streaming/unstable.

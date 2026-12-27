@@ -159,15 +159,22 @@ The current parsed value. Available after iteration starts.
 Current metadata about the parse state.
 
 ```typescript
-interface MetaInfo {
-    ambiguous: AmbiguityTree;  // Tree tracking stability at each level
-    text: string;              // The accumulated input text
-    delta?: DeepPartial<T>;    // What changed since last snapshot
+interface MetaInfo<T> {
+    ambiguous: AmbiguityTree<T>;  // Tree tracking stability at each level
+    text: string;                 // The accumulated input text
+    delta?: DeepPartial<T>;       // What changed since last snapshot
 }
 
-// AmbiguityTree mirrors the data structure
-// Each node has [AMBIGUOUS]: boolean indicating if this subtree is stable
-type AmbiguityTree = { [AMBIGUOUS]: boolean; [key: string]: AmbiguityTree };
+// AmbiguityTree<T> mirrors the structure of T.
+// Each node carries [AMBIGUOUS]: boolean; child nodes are optional, so a
+// leaf/default node can be just { [AMBIGUOUS]: true } with no children.
+type AmbiguityTree<T> = { [AMBIGUOUS]: boolean } & Partial<
+    T extends (infer U)[]
+        ? { [index: number]: AmbiguityTree<U> }
+        : T extends object
+            ? { [K in keyof T]?: AmbiguityTree<T[K]> }
+            : {}
+>;
 ```
 
 ### `META` and `isAmbiguous`
